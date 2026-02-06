@@ -19,7 +19,13 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Dynamically set the DB url! Not from the alembic.ini config, escape % if exists on URL
-db_url_escaped = os.getenv('DATABASE_URL').replace("%", "%%")
+db_url = os.getenv('DATABASE_URL')
+# Convert postgresql:// to postgresql+asyncpg:// for async operations
+if db_url.startswith('postgresql://'):
+    db_url = db_url.replace('postgresql://', 'postgresql+asyncpg://', 1)
+elif not db_url.startswith('postgresql+asyncpg://'):
+    raise ValueError("Database URL must start with 'postgresql://' or 'postgresql+asyncpg://'")
+db_url_escaped = db_url.replace("%", "%%")
 config.set_main_option("sqlalchemy.url", db_url_escaped)
 
 # add your model's MetaData object here

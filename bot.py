@@ -4,6 +4,7 @@ Telegram bot implementation with ASK71 integration
 import logging
 import asyncio
 import re
+from contextlib import suppress
 from typing import Optional
 from telegram import Update
 from telegram.constants import ParseMode
@@ -165,39 +166,101 @@ class TelegramBot:
         
         return text
     
+    def _split_long_message(self, text: str, max_length: int = 4096) -> list[str]:
+        """
+        Split a long message into chunks at the nearest newline character
+        
+        Args:
+            text: The text to split
+            max_length: Maximum length of each chunk (default: 4096 for Telegram)
+            
+        Returns:
+            List of text chunks
+        """
+        if len(text) <= max_length:
+            return [text]
+        
+        chunks = []
+        remaining_text = text
+        
+        while remaining_text:
+            if len(remaining_text) <= max_length:
+                chunks.append(remaining_text)
+                break
+            
+            # Find the last newline before max_length
+            split_pos = remaining_text.rfind('\n', 0, max_length)
+            
+            # If no newline found, split at . (fallback)
+            if split_pos == -1:
+                split_pos = remaining_text.rfind('.', 0, max_length)
+                # If no . found, split at max_length (fallback)
+                if split_pos == -1:
+                    split_pos = max_length
+            
+            # Add the chunk and continue with the rest
+            chunks.append(remaining_text[:split_pos])
+            remaining_text = remaining_text[split_pos:].lstrip('\n')
+        
+        return chunks
+    
     async def _send_formatted_response(self, update: Update, text: str):
         """
         Send formatted response to Telegram with proper error handling
-        Tries multiple parse modes with fallbacks
+        Tries multiple parse modes with fallbacks and handles long messages
         
         Args:
             update: Telegram update object
             text: Response text (may contain markdown)
         """
-        # Try MarkdownV2 first
-        try:
-            await update.message.reply_text(text, parse_mode=ParseMode.MARKDOWN_V2)
-            return
-        except TelegramError as e:
-            logger.warning(f"MarkdownV2 failed: {e}, trying Markdown")
+        # Split message if it's too long
+        message_chunks = self._split_long_message(text,max_length=4000)
         
-        # Fallback to legacy Markdown
-        try:
-            await update.message.reply_text(text, parse_mode=ParseMode.MARKDOWN)
-            return
-        except TelegramError as e:
-            logger.warning(f"Markdown failed: {e}, trying HTML")
+        if len(message_chunks) > 1:
+            logger.info(f"Splitting message into {len(message_chunks)} chunks")
         
-        # Fallback to HTML (convert basic markdown to HTML)
+        # Send each chunk
+        for i, chunk in enumerate(message_chunks):
+            # Add indicator for multi-part messages
+            if len(message_chunks) > 1:
+                chunk_indicator = f"[{i+1}/{len(message_chunks)}]\n"
+                chunk = chunk_indicator + chunk
+            
+            # Try MarkdownV2 first
+            # try:
+            #     await update.message.reply_text(chunk, parse_mode=ParseMode.MARKDOWN_V2)
+            #     continue
+            # except TelegramError as e:
+            #     logger.warning(f"MarkdownV2 failed: {e}, trying Markdown")
+            
+            # Fallback to legacy Markdown
+            try:
+                await update.message.reply_text(chunk, parse_mode=ParseMode.MARKDOWN)
+                continue
+            except TelegramError as e:
+                logger.warning(f"Markdown failed: {e}, trying HTML")
+            
+            # Fallback to HTML (convert basic markdown to HTML)
+            try:
+                html_text = self._markdown_to_html(chunk)
+                await update.message.reply_text(html_text, parse_mode=ParseMode.HTML)
+                continue
+            except TelegramError as e:
+                logger.warning(f"HTML failed: {e}, sending as plain text")
+            
+            # Last resort: send as plain text
+            await update.message.reply_text(chunk)
+    
+    async def _typing_indicator_loop(self, chat):
+        """Continuously send typing action to keep indicator active."""
         try:
-            html_text = self._markdown_to_html(text)
-            await update.message.reply_text(html_text, parse_mode=ParseMode.HTML)
-            return
-        except TelegramError as e:
-            logger.warning(f"HTML failed: {e}, sending as plain text")
-        
-        # Last resort: send as plain text
-        await update.message.reply_text(text)
+            while True:
+                await chat.send_action("typing")
+                await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            logger.debug(f"Typing indicator stopped unexpectedly: {e}")
     
     async def handle_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """
@@ -223,16 +286,23 @@ class TelegramBot:
             user_data = await self.database.get_user(user.id)
             conversation_id = user_data.get('conversation_id') if user_data else None
             
-            # Send "typing" indicator
-            await update.message.chat.send_action("typing")
-            
-            # Get response from ASK71
-            await self._get_response(
-                update,
-                message_text,
-                conversation_id,
-                user.id
+            # Keep sending "typing" indicator until response is ready
+            typing_task = asyncio.create_task(
+                self._typing_indicator_loop(update.message.chat)
             )
+            
+            try:
+                # Get response from ASK71
+                await self._get_response(
+                    update,
+                    message_text,
+                    conversation_id,
+                    user.id
+                )
+            finally:
+                typing_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await typing_task
             
         except Exception as e:
             logger.error(f"Error handling message: {e}", exc_info=True)
@@ -258,12 +328,7 @@ class TelegramBot:
         """
         try:
             # Run the synchronous API call in a thread pool to avoid blocking
-            loop = asyncio.get_event_loop()
-            response: ASK71Response = await loop.run_in_executor(
-                None,
-                lambda: self.ask71_client.send_query(query, conversation_id)
-            )
-            
+            response = await self.ask71_client.send_query(query, conversation_id)
             # Send the response to Telegram with proper markdown formatting
             await self._send_formatted_response(update, response.message)
             
@@ -271,6 +336,13 @@ class TelegramBot:
             if response.conversation_id != conversation_id:
                 await self.database.update_conversation_id(user_id, response.conversation_id)
                 logger.info(f"Updated conversation_id for user {user_id}: {response.conversation_id}")
+            
+            # Create message in database
+            await self.database.create_message(
+                conversation_id=response.conversation_id,
+                message_id=response.message_id,
+                user_id=user_id
+            )
             
             logger.info(f"Response sent to user {user_id} (message_id: {response.message_id})")
             

@@ -59,3 +59,17 @@ class User(Base):
             "updated_at": self.updated_at
         }
 
+class Message(Base):
+    """Message model for storing message information"""
+    
+    __tablename__ = "messages"
+    
+    # Primary key
+    message_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(String(255),index=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    
+    
+    def __repr__(self) -> str:
+        return f"<Message(message_id={self.message_id}, conversation_id={self.conversation_id}, user_id={self.user_id})>"

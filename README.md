@@ -154,45 +154,8 @@ For more details, see: [ASK71 Getting Started Guide](https://ask.dev.ai71.ai/doc
 
 ### Running the Bot
 
-**Development:**
-
-```bash
-python main.py
-```
-
-**Production (with Uvicorn):**
-
 ```bash
 uvicorn main:app --host 0.0.0.0 --port 8443
-```
-
-**Production (with systemd):**
-
-Create a systemd service file `/etc/systemd/system/telegram-bot.service`:
-
-```ini
-[Unit]
-Description=Telegram ASK71 Bot
-After=network.target postgresql.service
-
-[Service]
-Type=simple
-User=your_user
-WorkingDirectory=/path/to/telegram_ask_bot
-Environment="PATH=/path/to/telegram_ask_bot/venv/bin"
-ExecStart=/path/to/telegram_ask_bot/venv/bin/python main.py
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Enable and start:
-
-```bash
-sudo systemctl enable telegram-bot
-sudo systemctl start telegram-bot
-sudo systemctl status telegram-bot
 ```
 
 ### Bot Commands

@@ -7,6 +7,7 @@ __pycache__/
 venv/
 env/
 ENV/
+.venv/
 
 # Environment
 .env
@@ -29,6 +30,11 @@ Thumbs.db
 # Logs
 *.log
 logs/
+
+# Documentation
+# README.md is needed for package build, so don't exclude it
+*.md
+!README.md
 
 # Scripts
 setup.sh

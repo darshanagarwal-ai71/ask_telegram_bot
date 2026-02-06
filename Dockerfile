@@ -1,4 +1,4 @@
-# Dockerfile for WhatsApp ASK71 Bot
+# Dockerfile for Telegram ASK71 Bot
 
 FROM python:3.11-slim
 
@@ -9,8 +9,6 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y \
     postgresql-client \
     curl \
-    build-essential \
-    libpq-dev \
     && curl -LsSf https://astral.sh/uv/install.sh | sh \
     && rm -rf /var/lib/apt/lists/*
 
@@ -27,6 +25,13 @@ RUN rm -rf .venv || true
 # Install Python dependencies using uv
 RUN uv sync
 
+
+
+# Expose port
+EXPOSE 80
+
+RUN chmod +x start.sh
+
 # Run the application
-CMD ["python", "main.py"]
+CMD ./start.sh
 

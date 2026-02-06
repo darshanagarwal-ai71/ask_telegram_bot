@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 from sqlalchemy import select, update
 from contextlib import asynccontextmanager
 
-from models import Base, User
+from models import Base, User, Message
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +101,7 @@ class Database:
                     user = User(
                         user_id=user_id,
                         username=username,
-                        is_whitelisted=False
+                        is_whitelisted=True
                     )
                     session.add(user)
                     logger.info(f"User {user_id} created in database")
@@ -243,3 +243,25 @@ class Database:
             logger.error(f"Error getting all users: {e}")
             raise
 
+    async def create_message(self, conversation_id: str, message_id: str, user_id: int) -> bool:
+        """
+        Create a new message in the database
+        
+        Args:
+            conversation_id: ASK71 conversation ID
+            message_id: ASK71 message ID
+            user_id: Telegram user ID
+        """
+        try:
+            async with self.get_session() as session:
+                message = Message(
+                    conversation_id=conversation_id,
+                    message_id=message_id,
+                    user_id=user_id
+                )
+                session.add(message)
+                await session.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error creating message: {e}")
+            raise

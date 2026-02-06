@@ -4,6 +4,7 @@ Main application entry point
 import os
 import sys
 import logging
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
@@ -142,7 +143,7 @@ async def health():
     }
 
 
-@app.post("/")
+@app.post("/webhook")
 async def webhook(request: Request):
     """
     Webhook endpoint for Telegram updates
@@ -150,14 +151,15 @@ async def webhook(request: Request):
     try:
         # Get update data
         data = await request.json()
+        logger.info(f"Webhook data: {data}")
         
         # Create Update object
         update = Update.de_json(data, telegram_bot.application.bot)
         
-        # Process update
-        await telegram_bot.application.process_update(update)
-        
+        # Process the update asynchronously after returning the response
+        asyncio.create_task(telegram_bot.application.process_update(update))
         return Response(status_code=200)
+        
         
     except Exception as e:
         logger.error(f"Error processing webhook: {e}", exc_info=True)
@@ -177,4 +179,3 @@ if __name__ == "__main__":
         port=port,
         log_level="info"
     )
-
